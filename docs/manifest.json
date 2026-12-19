@@ -1,0 +1,19 @@
+{
+  "name": "量化网格看板",
+  "short_name": "量化看板",
+  "description": "01_量化部 方案⑤模拟盘加密看板（双源核对 · 电脑关机自动更新）",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6f4ef",
+  "theme_color": "#2f4858",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

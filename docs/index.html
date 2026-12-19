@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f4858">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="量化看板">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" type="image/svg+xml" href="./icon.svg">
+<title>量化网格看板</title>
+<style>
+:root{
+  --bg:#f6f4ef; --card:#fffdf9; --ink:#221f1c; --mute:#756d62; --line:#e4ded2;
+  --up:#b8382c; --up-bg:rgba(184,56,44,.08);
+  --dn:#1f7a4c; --dn-bg:rgba(31,122,76,.08);
+  --warn:#b27610; --warn-bg:rgba(178,118,16,.10);
+  --accent:#2f4858; --chip:#efe9dc;
+  --shadow:0 2px 10px rgba(34,31,28,.05);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#161513; --card:#211f1d; --ink:#ece6da; --mute:#9b9386; --line:#35312c;
+    --up:#e3685d; --up-bg:rgba(227,104,93,.14);
+    --dn:#4cc38a; --dn-bg:rgba(76,195,138,.14);
+    --warn:#e0ab48; --warn-bg:rgba(224,171,72,.14);
+    --accent:#7ca3b8; --chip:#2d2a26;
+    --shadow:0 2px 12px rgba(0,0,0,.35);
+  }
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  padding-bottom:calc(74px + env(safe-area-inset-bottom));
+}
+.topbar{
+  position:sticky; top:0; z-index:20;
+  background:var(--bg); border-bottom:1px solid var(--line);
+  padding:12px 14px 10px;
+}
+.topbar-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+h1{margin:0;font-size:18px;letter-spacing:.02em;font-weight:700}
+.btn-sm{
+  border:1px solid var(--line); background:var(--card); color:var(--ink);
+  border-radius:999px; padding:5px 11px; font:inherit; font-size:12.5px; cursor:pointer;
+}
+.btn-sm:active{opacity:.7}
+.meta{margin-top:4px;font-size:12px;color:var(--mute);display:flex;flex-wrap:wrap;gap:4px 10px}
+.wrap{max-width:760px;margin:0 auto;padding:12px 12px 24px}
+
+.lock-box{
+  max-width:360px; margin:16vh auto 0; background:var(--card);
+  border:1px solid var(--line); border-radius:16px; padding:24px 20px;
+  box-shadow:var(--shadow); text-align:center;
+}
+.lock-box h2{margin:0 0 6px;font-size:18px}
+.lock-box p{margin:0 0 16px;font-size:13px;color:var(--mute)}
+.lock-input{
+  width:100%; padding:12px 14px; border:1px solid var(--line); border-radius:10px;
+  background:var(--bg); color:var(--ink); font:inherit; font-size:16px; text-align:center;
+  margin-bottom:12px;
+}
+.lock-btn{
+  width:100%; padding:12px; border:none; border-radius:10px;
+  background:var(--accent); color:#fff; font:inherit; font-size:15px; font-weight:600; cursor:pointer;
+}
+.lock-err{margin-top:10px;font-size:13px;color:var(--up);min-height:18px}
+
+.banner{
+  margin-bottom:10px; padding:9px 12px; border-radius:10px; font-size:12.5px;
+  border:1px dashed var(--warn); color:var(--warn); background:var(--warn-bg);
+}
+.banner.ok{border-color:var(--dn); color:var(--dn); background:var(--dn-bg)}
+
+.kpi-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px;margin-bottom:12px}
+.kpi{
+  background:var(--card); border:1px solid var(--line); border-radius:12px;
+  padding:11px 12px; box-shadow:var(--shadow);
+}
+.kpi .lbl{font-size:12px;color:var(--mute)}
+.kpi .val{font-size:21px;font-weight:700;line-height:1.25;margin-top:2px}
+.kpi .sub{font-size:11.5px;color:var(--mute);margin-top:2px}
+.up{color:var(--up)} .dn{color:var(--dn)} .warn{color:var(--warn)}
+
+.card{
+  background:var(--card); border:1px solid var(--line); border-radius:12px;
+  padding:13px 14px; margin-bottom:11px; box-shadow:var(--shadow);
+}
+.card-hd{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px}
+.card-hd h3{margin:0;font-size:15.5px;font-weight:700}
+.price-tag{font-size:16px;font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px;font-size:11.5px}
+.chip{background:var(--chip);color:var(--mute);border-radius:6px;padding:2px 7px}
+.chip.up{background:var(--up-bg);color:var(--up);font-weight:600}
+.chip.dn{background:var(--dn-bg);color:var(--dn);font-weight:600}
+.chip.warn{background:var(--warn-bg);color:var(--warn);font-weight:600}
+
+.kv-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:6px 10px;font-size:13px;margin-bottom:8px}
+.kv-grid span{color:var(--mute)}
+.radar{
+  display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;
+  background:var(--bg); border:1px solid var(--line); border-radius:8px;
+  padding:7px 10px; font-size:12.5px; margin-top:6px;
+}
+.note-line{font-size:12px;color:var(--warn);margin-top:6px}
+.batch-list{margin-top:8px;border-top:1px dashed var(--line);padding-top:6px;font-size:12px;color:var(--mute)}
+.batch-row{display:flex;justify-content:space-between;padding:2px 0}
+
+.svg-wrap{width:100%;overflow:hidden;margin-top:4px}
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tbl th,.tbl td{padding:7px 5px;border-bottom:1px solid var(--line);text-align:right}
+.tbl th:first-child,.tbl td:first-child{text-align:left}
+.tbl th{color:var(--mute);font-weight:600}
+
+.bottom-nav{
+  position:fixed; left:0; right:0; bottom:0; z-index:30;
+  background:var(--card); border-top:1px solid var(--line);
+  display:grid; grid-template-columns:repeat(4,1fr);
+  padding:6px 4px calc(6px + env(safe-area-inset-bottom));
+}
+.nav-btn{
+  border:none; background:transparent; color:var(--mute);
+  font:inherit; font-size:12.5px; padding:6px 4px; border-radius:10px; cursor:pointer;
+  display:flex; flex-direction:column; align-items:center; gap:2px;
+}
+.nav-btn.active{color:var(--accent);font-weight:700;background:var(--chip)}
+.nav-ico{font-size:16px;line-height:1}
+footer{margin-top:14px;font-size:11.5px;color:var(--mute);text-align:center;line-height:1.6}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+
+<div id="lockView" class="wrap" hidden>
+  <div class="lock-box">
+    <h2>🔒 量化网格看板</h2>
+    <p>数据经 AES-256-GCM 端到端加密<br>输入 QUANT_PASSPHRASE 在本机解密（自动记住）</p>
+    <input id="passInput" class="lock-input" type="password" placeholder="输入解锁口令" autocomplete="current-password">
+    <button id="unlockBtn" class="lock-btn">解锁查看</button>
+    <div id="lockErr" class="lock-err"></div>
+  </div>
+</div>
+
+<div id="appView" hidden>
+  <header class="topbar">
+    <div class="topbar-row">
+      <h1>量化网格看板</h1>
+      <div style="display:flex;gap:6px">
+        <button id="refreshBtn" class="btn-sm">↻ 刷新</button>
+        <button id="logoutBtn" class="btn-sm">锁屏</button>
+      </div>
+    </div>
+    <div id="meta" class="meta"></div>
+  </header>
+
+  <main class="wrap">
+    <div id="healthBanner" class="banner" hidden></div>
+    <div id="content"></div>
+    <footer id="foot"></footer>
+  </main>
+
+  <nav class="bottom-nav" id="bottomNav">
+    <button class="nav-btn active" data-tab="overview"><span class="nav-ico">📊</span><span>总览</span></button>
+    <button class="nav-btn" data-tab="holdings"><span class="nav-ico">🧩</span><span>持仓</span></button>
+    <button class="nav-btn" data-tab="trades"><span class="nav-ico">🧾</span><span>成交</span></button>
+    <button class="nav-btn" data-tab="health"><span class="nav-ico">🛡️</span><span>健康</span></button>
+  </nav>
+</div>
+
+<script>
+(function(){
+  const STORAGE_KEY = 'quant_grid_passphrase_v1';
+  let DATA = null;
+  let tab = 'overview';
+
+  const lockView = document.getElementById('lockView');
+  const appView = document.getElementById('appView');
+  const passInput = document.getElementById('passInput');
+  const lockErr = document.getElementById('lockErr');
+
+  function b64ToBytes(b64){
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return arr;
+  }
+
+  async function decryptPayload(encObj, passphrase){
+    const enc = new TextEncoder();
+    const keyMat = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+    const aesKey = await crypto.subtle.deriveKey(
+      {name:'PBKDF2', salt: b64ToBytes(encObj.salt), iterations: encObj.iter || 200000, hash:'SHA-256'},
+      keyMat, {name:'AES-GCM', length:256}, false, ['decrypt']
+    );
+    const plainBuf = await crypto.subtle.decrypt(
+      {name:'AES-GCM', iv: b64ToBytes(encObj.iv)}, aesKey, b64ToBytes(encObj.ct)
+    );
+    return JSON.parse(new TextDecoder().decode(plainBuf));
+  }
+
+  function fmt(n, d=2){ return Number(n || 0).toLocaleString('zh-CN', {minimumFractionDigits:d, maximumFractionDigits:d}); }
+  function signed(n, d=2, suf=''){
+    const v = Number(n || 0);
+    return (v > 0 ? '+' : '') + fmt(v, d) + suf;
+  }
+  function clsVal(v){ return v > 0 ? 'up' : (v < 0 ? 'dn' : ''); }
+
+  function renderCurveSvg(curve){
+    if (!curve || curve.length < 2) return '<div style="font-size:12.5px;color:var(--mute)">历史点位不足，暂不绘图。</div>';
+    const W = 680, H = 180, padL = 56, padR = 12, padT = 14, padB = 24;
+    const vals = curve.map(p => Number(p.equity));
+    const minV = Math.min(...vals), maxV = Math.max(...vals);
+    const span = Math.max(maxV - minV, 100);
+    const xOf = i => padL + (i / (curve.length - 1)) * (W - padL - padR);
+    const yOf = v => padT + (1 - (v - minV) / span) * (H - padT - padB);
+    const pts = curve.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.equity).toFixed(1)}`).join(' ');
+    const baseY = yOf(DATA.summary.initial_capital || 200000);
+    const showBase = baseY >= padT && baseY <= H - padB;
+    return `
+      <div class="svg-wrap">
+        <svg viewBox="0 0 ${W} ${H}" width="100%" height="auto" style="display:block">
+          ${showBase ? `<line x1="${padL}" y1="${baseY.toFixed(1)}" x2="${W-padR}" y2="${baseY.toFixed(1)}" stroke="var(--line)" stroke-dasharray="4 4"/>` : ''}
+          <polyline fill="none" stroke="var(--accent)" stroke-width="2.4" points="${pts}"/>
+          <text x="4" y="${padT+8}" font-size="11" fill="var(--mute)">${fmt(maxV,0)}</text>
+          <text x="4" y="${H-padB}" font-size="11" fill="var(--mute)">${fmt(minV,0)}</text>
+          <text x="${padL}" y="${H-6}" font-size="11" fill="var(--mute)">${curve[0].date}</text>
+          <text x="${W-padR}" y="${H-6}" font-size="11" text-anchor="end" fill="var(--mute)">${curve[curve.length-1].date}</text>
+        </svg>
+      </div>`;
+  }
+
+  function render(){
+    if (!DATA) return;
+    const s = DATA.summary;
+    const h = DATA.health;
+    document.title = `量化看板 ${DATA.market_date || ''}`;
+    document.getElementById('meta').textContent =
+      `${DATA.scheme} · 行情日 ${DATA.market_date || '—'} · 账本日 ${DATA.processed_date || '—'} · 更新 ${DATA.updated_at || '—'}`;
+
+    const hb = document.getElementById('healthBanner');
+    if (!h.dual_source_ok) {
+      hb.className = 'banner';
+      hb.textContent = '⚠️ 双源收盘核对存在异常或部分源缺失，请点底部「健康」查看明细。';
+      hb.hidden = false;
+    } else if (h.ledger_lagging) {
+      hb.className = 'banner';
+      hb.textContent = `ℹ️ 云端已按 ${DATA.market_date} 收盘实时估值（本地账本停在 ${DATA.processed_date}，如需推进成交批次请在电脑同步账本）。`;
+      hb.hidden = false;
+    } else {
+      hb.className = 'banner ok';
+      hb.textContent = `✅ 新浪/腾讯双源收盘价核对一致（请求 ${h.requests_used} 次）· 模拟盘只读监控`;
+      hb.hidden = false;
+    }
+
+    const box = document.getElementById('content');
+    if (tab === 'overview') {
+      box.innerHTML = `
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="lbl">最新总权益（估值）</div>
+            <div class="val ${clsVal(s.cum_return_pct)}">${fmt(s.live_equity)}</div>
+            <div class="sub">较账本 ${signed(s.equity_delta_vs_ledger)}</div>
+          </div>
+          <div class="kpi">
+            <div class="lbl">累计收益率</div>
+            <div class="val ${clsVal(s.cum_return_pct)}">${signed(s.cum_return_pct, 2, '%')}</div>
+            <div class="sub">初始 ${fmt(s.initial_capital, 0)}</div>
+          </div>
+          <div class="kpi">
+            <div class="lbl">当前仓位 / 现金</div>
+            <div class="val">${fmt(s.position_pct, 1)}%</div>
+            <div class="sub">现金 ${fmt(s.cash, 0)} · 市值 ${fmt(s.market_value, 0)}</div>
+          </div>
+          <div class="kpi">
+            <div class="lbl">历史最大回撤</div>
+            <div class="val ${s.max_drawdown_pct < -20 ? 'warn' : ''}">${fmt(s.max_drawdown_pct, 2)}%</div>
+            <div class="sub">已平仓网格 ${s.trade_count} 笔</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-hd"><h3>组合净值曲线（近 ${DATA.curve.length} 个交易日）</h3><span style="font-size:12px;color:var(--mute)">基准 200,000</span></div>
+          ${renderCurveSvg(DATA.curve)}
+        </div>
+        <div class="card">
+          <div class="card-hd"><h3>今日网格雷达（只读参考）</h3></div>
+          ${DATA.stocks.map(st => `
+            <div class="radar">
+              <div><b>${st.name}</b> <span style="color:var(--mute)">${st.code}</span></div>
+              <div>收 <b class="${clsVal(st.live_pct)}">${fmt(st.live_close)} (${signed(st.live_pct,2,'%')})</b> · ${st.batch_count}/${st.max_batches}批</div>
+              <div style="width:100%;color:var(--mute)">
+                下买参考：<b>${st.next_buy_ref ? fmt(st.next_buy_ref) : '已满仓'}</b>${st.buy_touched ? ' <span class="warn">[今日触及]</span>' : ''}
+                ｜ 下卖参考：<b>${st.next_sell_ref ? fmt(st.next_sell_ref) : '空仓'}</b>${st.sell_touched ? ' <span class="up">[今日触及]</span>' : ''}
+              </div>
+            </div>`).join('')}
+        </div>`;
+    } else if (tab === 'holdings') {
+      box.innerHTML = DATA.stocks.map(st => `
+        <div class="card">
+          <div class="card-hd">
+            <h3>${st.name} <span style="font-weight:400;color:var(--mute);font-size:13px">${st.code}</span></h3>
+            <div class="price-tag ${clsVal(st.live_pct)}">${fmt(st.live_close)} <span style="font-size:12.5px">${signed(st.live_pct,2,'%')}</span></div>
+          </div>
+          <div class="chips">
+            <span class="chip">${st.batch_count}/${st.max_batches} 批 · ${st.shares} 股</span>
+            <span class="chip ${clsVal(st.float_pnl)}">浮盈 ${signed(st.float_pnl)} (${signed(st.float_pct,2,'%')})</span>
+            <span class="chip">已落袋毛利 ${fmt(st.closed_gross)}</span>
+          </div>
+          <div class="kv-grid">
+            <div><span>持仓均价：</span>${st.avg_cost ? fmt(st.avg_cost, 3) : '—'}</div>
+            <div><span>标的权益：</span>${fmt(st.equity)}</div>
+            <div><span>可用现金：</span>${fmt(st.cash)}</div>
+            <div><span>持仓市值：</span>${fmt(st.mv)}</div>
+          </div>
+          <div class="radar">
+            <div>下买参考：<b>${st.next_buy_ref ? fmt(st.next_buy_ref) : '—'}</b></div>
+            <div>下卖参考：<b>${st.next_sell_ref ? fmt(st.next_sell_ref) : '—'}</b></div>
+          </div>
+          ${st.batches.length ? `<div class="batch-list">${st.batches.map((b,i) => `<div class="batch-row"><span>批次 #${i+1} · ${b.date}</span><span>${fmt(b.price,3)} × ${b.shares} 股</span></div>`).join('')}</div>` : ''}
+          ${st.notes.map(n => `<div class="note-line">※ ${n}</div>`).join('')}
+        </div>`).join('');
+    } else if (tab === 'trades') {
+      box.innerHTML = DATA.trades.length ? DATA.trades.map(t => `
+        <div class="card">
+          <div class="card-hd">
+            <h3>${t.name} <span style="font-weight:400;color:var(--mute);font-size:13px">${t.code}</span></h3>
+            <span class="${clsVal(t.gross)}" style="font-weight:700">${signed(t.gross)}</span>
+          </div>
+          <div class="kv-grid">
+            <div><span>买入：</span>${t.buy_date} @ ${fmt(t.buy_price,3)}</div>
+            <div><span>卖出：</span>${t.sell_date} @ ${fmt(t.sell_price,3)}</div>
+            <div><span>股数：</span>${t.shares} 股</div>
+            <div><span>费用：</span>${fmt(t.fee)}</div>
+          </div>
+          ${t.reason ? `<div style="font-size:12px;color:var(--mute)">说明：${t.reason}</div>` : ''}
+        </div>`).join('') : '<div class="card" style="text-align:center;color:var(--mute)">暂无已平仓成交记录</div>';
+    } else {
+      box.innerHTML = `
+        <div class="card">
+          <div class="card-hd"><h3>双源收盘价交叉核对（容差 ≤ 0.01 元）</h3></div>
+          <table class="tbl">
+            <thead><tr><th>标的</th><th>日期</th><th>新浪</th><th>腾讯</th><th>偏差</th><th>状态</th></tr></thead>
+            <tbody>
+              ${h.checks.map(c => `<tr>
+                <td>${c.name}<br><span style="color:var(--mute);font-size:11px">${c.code}</span></td>
+                <td>${c.date || '—'}</td>
+                <td>${c.sina != null ? fmt(c.sina) : '—'}</td>
+                <td>${c.tencent != null ? fmt(c.tencent) : '—'}</td>
+                <td>${c.diff != null ? fmt(c.diff, 4) : '—'}</td>
+                <td class="${c.ok ? 'dn' : 'up'}">${c.note}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="card">
+          <div class="card-hd"><h3>账本同步与合规红线</h3></div>
+          <div style="font-size:13px;line-height:1.7">
+            <div>账本最后推进日：<b>${DATA.processed_date || '—'}</b></div>
+            <div>账本加密同步时间：<b>${DATA.ledger_synced_at || '—'}</b></div>
+            <div>本次云端联网请求：<b>${h.requests_used} / 10 次</b>（白名单直连、禁用重定向）</div>
+          </div>
+        </div>`;
+    }
+
+    document.getElementById('foot').innerHTML = (DATA.disclaimers || []).map(x => `<div>${x}</div>`).join('');
+  }
+
+  async function loadAndUnlock(pass){
+    lockErr.textContent = '解密加载中...';
+    try {
+      const res = await fetch('./data.enc.json?t=' + Date.now(), {cache:'no-store'});
+      if (!res.ok) throw new Error('尚未生成加密数据（请先在 GitHub Actions 运行一次工作流）');
+      const encObj = await res.json();
+      DATA = await decryptPayload(encObj, pass);
+      localStorage.setItem(STORAGE_KEY, pass);
+      lockView.hidden = true;
+      appView.hidden = false;
+      lockErr.textContent = '';
+      render();
+    } catch (e) {
+      lockView.hidden = false;
+      appView.hidden = true;
+      lockErr.textContent = e && e.name === 'OperationError' ? '口令错误，请重试' : (e.message || '加载失败');
+    }
+  }
+
+  document.getElementById('unlockBtn').onclick = () => {
+    const p = passInput.value.trim();
+    if (!p) { lockErr.textContent = '请输入口令'; return; }
+    loadAndUnlock(p);
+  };
+  passInput.addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('unlockBtn').click(); });
+  document.getElementById('refreshBtn').onclick = () => {
+    const p = localStorage.getItem(STORAGE_KEY);
+    if (p) loadAndUnlock(p);
+  };
+  document.getElementById('logoutBtn').onclick = () => {
+    localStorage.removeItem(STORAGE_KEY);
+    DATA = null;
+    passInput.value = '';
+    appView.hidden = true;
+    lockView.hidden = false;
+  };
+  document.querySelectorAll('#bottomNav .nav-btn').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('#bottomNav .nav-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      tab = btn.dataset.tab;
+      render();
+    };
+  });
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  const saved = localStorage.getItem(STORAGE_KEY);
+  if (saved) { loadAndUnlock(saved); } else { lockView.hidden = false; }
+})();
+</script>
+</body>
+</html>

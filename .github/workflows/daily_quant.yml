@@ -1,0 +1,59 @@
+name: Daily Quant Grid Encrypted PWA Auto Update
+
+on:
+  schedule:
+    # 周一至周五 北京时间 15:45（UTC 07:45）收盘后自动更新
+    - cron: '45 7 * * 1-5'
+  # 支持随时在手机/网页 GitHub 点 "Run workflow" 立即刷新
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Fetch Dual-Source Close & Encrypt Quant Dashboard
+        env:
+          QUANT_PASSPHRASE: ${{ secrets.QUANT_PASSPHRASE }}
+        run: python scripts/build_quant_pwa.py --ledger data/ledger.enc.json --out docs/data.enc.json
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: './docs'
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for artifact index consistency
+        run: sleep 5
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
