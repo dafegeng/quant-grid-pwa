@@ -8,7 +8,7 @@ $GhUser = "dafegeng"
 $RepoName = "quant-grid-pwa"
 $Scheme = "https"
 $GhHost = "github.com"
-$RemoteUrl = "{0}://{1}/{2}/{3}.git" -f $Scheme, $GhHost, $GhUser, $RepoName
+$RemoteUrl = "{0}://{1}@{2}/{1}/{3}.git" -f $Scheme, $GhUser, $GhHost, $RepoName
 $PagesUrl = "{0}://{1}.github.io/{2}/" -f $Scheme, $GhUser, $RepoName
 
 Write-Host "==================================================" -ForegroundColor Cyan
@@ -74,6 +74,8 @@ Write-Host "[2/3] Checking Git repo and remote..." -ForegroundColor Yellow
 if (-not (Test-Path (Join-Path $ProjectDir ".git"))) {
     git init -b main
 }
+# Isolate credential per repo path so gengzexin4604-dev (daily-intel-pwa) is untouched
+git config credential.useHttpPath true
 $Remotes = @(git remote)
 if ($Remotes -contains "origin") {
     $ExistingRemote = git remote get-url origin
