@@ -117,7 +117,7 @@ h1{margin:0;font-size:18px;letter-spacing:.02em;font-weight:700}
 .bottom-nav{
   position:fixed; left:0; right:0; bottom:0; z-index:30;
   background:var(--card); border-top:1px solid var(--line);
-  display:grid; grid-template-columns:repeat(4,1fr);
+  display:grid; grid-template-columns:repeat(5,1fr);
   padding:6px 4px calc(6px + env(safe-area-inset-bottom));
 }
 .nav-btn{
@@ -164,6 +164,7 @@ footer{margin-top:14px;font-size:11.5px;color:var(--mute);text-align:center;line
   <nav class="bottom-nav" id="bottomNav">
     <button class="nav-btn active" data-tab="overview"><span class="nav-ico">📊</span><span>总览</span></button>
     <button class="nav-btn" data-tab="holdings"><span class="nav-ico">🧩</span><span>持仓</span></button>
+    <button class="nav-btn" data-tab="shadow"><span class="nav-ico">🧪</span><span>影子</span></button>
     <button class="nav-btn" data-tab="trades"><span class="nav-ico">🧾</span><span>成交</span></button>
     <button class="nav-btn" data-tab="health"><span class="nav-ico">🛡️</span><span>健康</span></button>
   </nav>
@@ -227,6 +228,40 @@ footer{margin-top:14px;font-size:11.5px;color:var(--mute);text-align:center;line
           <text x="4" y="${H-padB}" font-size="11" fill="var(--mute)">${fmt(minV,0)}</text>
           <text x="${padL}" y="${H-6}" font-size="11" fill="var(--mute)">${curve[0].date}</text>
           <text x="${W-padR}" y="${H-6}" font-size="11" text-anchor="end" fill="var(--mute)">${curve[curve.length-1].date}</text>
+        </svg>
+      </div>`;
+  }
+
+  function renderShadowSvg(books){
+    const cB2 = (books && books.B2 && books.B2.curve) || [];
+    const cD = (books && books.D && books.D.curve) || [];
+    if (cB2.length < 2 || cD.length < 2) {
+      return '<div style="font-size:12.5px;color:var(--mute)">影子盘刚锚定起步，首个交易日收盘后自动绘制收益对比曲线。</div>';
+    }
+    const W = 680, H = 175, padL = 50, padR = 12, padT = 14, padB = 24;
+    const allV = [...cB2.map(p => Number(p.ret_pct)), ...cD.map(p => Number(p.ret_pct)), 0];
+    const minV = Math.min(...allV), maxV = Math.max(...allV);
+    const span = Math.max(maxV - minV, 0.5);
+    const n = Math.max(cB2.length, cD.length);
+    const xOf = i => padL + (i / (n - 1)) * (W - padL - padR);
+    const yOf = v => padT + (1 - (v - minV) / span) * (H - padT - padB);
+    const ptsB2 = cB2.map((p, i) => `${xOf(i).toFixed(1)},${yOf(Number(p.ret_pct)).toFixed(1)}`).join(' ');
+    const ptsD = cD.map((p, i) => `${xOf(i).toFixed(1)},${yOf(Number(p.ret_pct)).toFixed(1)}`).join(' ');
+    const zeroY = yOf(0);
+    return `
+      <div style="display:flex;gap:14px;font-size:12px;color:var(--mute);margin-bottom:4px">
+        <span><b style="color:var(--up)">━</b> 影子盘 B2（3股共用池·7档）</span>
+        <span><b style="color:var(--accent)">━</b> 影子盘 D（4股分桶·≤32元）</span>
+      </div>
+      <div class="svg-wrap">
+        <svg viewBox="0 0 ${W} ${H}" width="100%" height="auto" style="display:block">
+          <line x1="${padL}" y1="${zeroY.toFixed(1)}" x2="${W-padR}" y2="${zeroY.toFixed(1)}" stroke="var(--line)" stroke-dasharray="4 4"/>
+          <polyline fill="none" stroke="var(--up)" stroke-width="2.3" points="${ptsB2}"/>
+          <polyline fill="none" stroke="var(--accent)" stroke-width="2.3" points="${ptsD}"/>
+          <text x="4" y="${padT+8}" font-size="11" fill="var(--mute)">${signed(maxV,2,'%')}</text>
+          <text x="4" y="${H-padB}" font-size="11" fill="var(--mute)">${signed(minV,2,'%')}</text>
+          <text x="${padL}" y="${H-6}" font-size="11" fill="var(--mute)">${cB2[0].date}</text>
+          <text x="${W-padR}" y="${H-6}" font-size="11" text-anchor="end" fill="var(--mute)">${cB2[cB2.length-1].date}</text>
         </svg>
       </div>`;
   }
@@ -320,6 +355,63 @@ footer{margin-top:14px;font-size:11.5px;color:var(--mute);text-align:center;line
           ${st.batches.length ? `<div class="batch-list">${st.batches.map((b,i) => `<div class="batch-row"><span>批次 #${i+1} · ${b.date}</span><span>${fmt(b.price,3)} × ${b.shares} 股</span></div>`).join('')}</div>` : ''}
           ${st.notes.map(n => `<div class="note-line">※ ${n}</div>`).join('')}
         </div>`).join('');
+    } else if (tab === 'shadow') {
+      const sh = DATA.shadow;
+      if (!sh) {
+        box.innerHTML = '<div class="card" style="text-align:center;color:var(--mute)">暂无影子盘数据（请在 GitHub Actions 运行一次工作流刷新）。</div>';
+      } else {
+        const b2 = sh.books.B2;
+        const d4 = sh.books.D;
+        const renderBookCard = (title, bk) => `
+          <div class="card">
+            <div class="card-hd">
+              <h3>${title}</h3>
+              <span class="${clsVal(bk.ret_trade_pct)}" style="font-weight:700">${signed(bk.ret_trade_pct,2,'%')}</span>
+            </div>
+            <div class="chips">
+              <span class="chip">净值 ${fmt(bk.equity)}</span>
+              <span class="chip">含1.8%货基 ${signed(bk.ret_with_cash_pct,2,'%')}</span>
+              <span class="chip">仓位 ${fmt(bk.cur_util_pct,1)}% (均 ${fmt(bk.avg_util_pct,1)}%)</span>
+              <span class="chip">卖出 ${bk.trades} 笔</span>
+            </div>
+            ${bk.stocks.map(st => `
+              <div class="radar">
+                <div><b>${st.name}</b> <span style="color:var(--mute)">${st.code}</span>${st.gate_block ? ' <span class="warn">[MA60闸门]</span>' : ''}</div>
+                <div>收 <b>${fmt(st.close)}</b> · ${st.used_units}/${st.max_units}档 · ${st.shares}股</div>
+                <div style="width:100%;color:var(--mute)">
+                  下买：<b>${st.next_buy ? fmt(st.next_buy) : '满档/停手'}</b> ｜ 下卖：<b>${st.next_sell ? fmt(st.next_sell) : '空仓'}</b> ｜ 市值 ${fmt(st.mv,0)}
+                </div>
+              </div>`).join('')}
+          </div>`;
+        box.innerHTML = `
+          <div class="card">
+            <div class="card-hd">
+              <h3>三盘并行对照（A vs B2 vs D）</h3>
+              <span style="font-size:12px;color:var(--mute)">锚定 ${sh.anchor_date} · 已跑 ${sh.days_run} 日</span>
+            </div>
+            <table class="tbl">
+              <thead><tr><th>账本</th><th>净值</th><th>同期纯收益</th><th>+1.8%货基</th><th>回撤</th><th>仓位</th><th>卖出</th></tr></thead>
+              <tbody>
+                ${sh.compare.map(r => `<tr>
+                  <td><b>${r.id}</b><br><span style="color:var(--mute);font-size:11px">${r.name.replace(/^.*?（|）$/g,'')}</span></td>
+                  <td>${fmt(r.equity,0)}</td>
+                  <td class="${clsVal(r.ret_trade_pct)}" style="font-weight:700">${signed(r.ret_trade_pct,2,'%')}</td>
+                  <td>${r.ret_with_cash_pct != null ? signed(r.ret_with_cash_pct,2,'%') : '—'}</td>
+                  <td>${fmt(r.max_dd_pct,2)}%</td>
+                  <td>${fmt(r.cur_util_pct,1)}%</td>
+                  <td>${r.trades}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+            <div style="font-size:11.5px;color:var(--mute);margin-top:8px">${sh.note}</div>
+          </div>
+          <div class="card">
+            <div class="card-hd"><h3>影子盘同期收益曲线</h3><span style="font-size:12px;color:var(--mute)">截至 ${sh.as_of}</span></div>
+            ${renderShadowSvg(sh.books)}
+          </div>
+          ${renderBookCard('影子盘 B2（3股共用池 · 单档10,667 / 最多7档）', b2)}
+          ${renderBookCard('影子盘 D（4股分桶 · 剔>32元 / 每档8,000）', d4)}`;
+      }
     } else if (tab === 'trades') {
       box.innerHTML = DATA.trades.length ? DATA.trades.map(t => `
         <div class="card">

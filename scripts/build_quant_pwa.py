@@ -28,6 +28,9 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import shadow_engine  # noqa: E402
+
 ALLOWED_HOSTS = frozenset(["quotes.sina.cn", "web.ifzq.gtimg.cn"])
 MAX_REQUESTS = 10
 TIMEOUT_S = 12
@@ -138,35 +141,43 @@ class SafeMarketFetcher:
         except Exception as e:
             return None, f"ParseError: {str(e)[:60]}"
 
-    def fetch_tencent_latest(self, code: str) -> Tuple[Optional[dict], str]:
+    def fetch_tencent_kline(self, code: str, count: int = 240) -> Tuple[Optional[List[dict]], str]:
         sym = market_symbol(code)
         url = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
-        params = {"param": f"{sym},day,,,5,"}
+        params = {"param": f"{sym},day,,,{count},"}
         text, err = self._get(url, params=params)
         if not text:
             return None, err
         try:
             obj = json.loads(text)
             node = (obj.get("data") or {}).get(sym) or {}
-            rows = node.get("day") or node.get("qfqday") or []
-            if not isinstance(rows, list) or not rows:
+            raw_rows = node.get("day") or node.get("qfqday") or []
+            if not isinstance(raw_rows, list) or not raw_rows:
                 return None, "Empty rows"
-            last = rows[-1]
-            prev = rows[-2] if len(rows) >= 2 else None
-            # [date, open, close, high, low, volume]
-            close_p = round(float(last[2]), 4)
-            prev_close = round(float(prev[2]), 4) if prev else close_p
-            return {
-                "date": str(last[0])[:10],
-                "open": round(float(last[1]), 4),
-                "close": close_p,
-                "high": round(float(last[3]), 4),
-                "low": round(float(last[4]), 4),
-                "prev_close": prev_close,
-                "pct": round((close_p / prev_close - 1.0) * 100.0, 2) if prev_close > 0 else 0.0,
-            }, "OK"
+            out: List[dict] = []
+            prev_c = None
+            for it in raw_rows:
+                o, c, h, l = round(float(it[1]), 4), round(float(it[2]), 4), round(float(it[3]), 4), round(float(it[4]), 4)
+                pct = round((c / prev_c - 1.0) * 100.0, 2) if prev_c and prev_c > 0 else 0.0
+                out.append({
+                    "date": str(it[0])[:10],
+                    "open": o,
+                    "close": c,
+                    "high": h,
+                    "low": l,
+                    "prev_close": prev_c if prev_c is not None else c,
+                    "pct": pct,
+                })
+                prev_c = c
+            return out, "OK"
         except Exception as e:
             return None, f"ParseError: {str(e)[:60]}"
+
+    def fetch_tencent_latest(self, code: str) -> Tuple[Optional[dict], str]:
+        rows, err = self.fetch_tencent_kline(code, count=5)
+        if not rows:
+            return None, err
+        return rows[-1], "OK"
 
 
 def build_dashboard(ledger_payload: dict, fetcher: SafeMarketFetcher, offline: bool = False) -> dict:
@@ -190,6 +201,7 @@ def build_dashboard(ledger_payload: dict, fetcher: SafeMarketFetcher, offline: b
     stock_cards: List[dict] = []
     recent_trades: List[dict] = []
     source_checks: List[dict] = []
+    tencent_klines: Dict[str, List[dict]] = {}
 
     total_cash = 0.0
     total_mv = 0.0
@@ -211,7 +223,10 @@ def build_dashboard(ledger_payload: dict, fetcher: SafeMarketFetcher, offline: b
         avg_cost = round(cost_sum / shares, 4) if shares > 0 else 0.0
 
         sina_q, sina_err = (None, "offline") if offline else fetcher.fetch_sina_latest(code)
-        qq_q, qq_err = (None, "offline") if offline else fetcher.fetch_tencent_latest(code)
+        qq_rows, qq_err = (None, "offline") if offline else fetcher.fetch_tencent_kline(code, count=240)
+        if qq_rows:
+            tencent_klines[code] = qq_rows
+        qq_q = qq_rows[-1] if qq_rows else None
 
         # 选定最新展示价：优先新浪，次选腾讯，最后回退账本末日收盘
         mkt = sina_q or qq_q
@@ -360,24 +375,46 @@ def build_dashboard(ledger_payload: dict, fetcher: SafeMarketFetcher, offline: b
     recent_trades.sort(key=lambda x: (x["sell_date"], x["code"]), reverse=True)
     all_checks_ok = all(c["ok"] for c in source_checks) if source_checks else False
 
+    summary_obj = {
+        "initial_capital": initial_capital,
+        "live_equity": live_total_equity,
+        "ledger_equity": total_ledger_eq,
+        "equity_delta_vs_ledger": round(live_total_equity - total_ledger_eq, 2),
+        "cash": total_cash,
+        "market_value": total_mv,
+        "position_pct": position_pct,
+        "cum_return_pct": cum_return_pct,
+        "max_drawdown_pct": round(max_dd, 2),
+        "trade_count": len(recent_trades),
+    }
+
+    # 影子盘并行模拟（B2 3股共用池 + D 4股分桶）：复用已抓取的 3 只腾讯日线，仅补抓 002532（+1 次请求）
+    shadow_section = None
+    if not offline:
+        now_cn = datetime.datetime.now(TZ_CN)
+        today_cn = now_cn.strftime("%Y-%m-%d")
+        before_close = (now_cn.hour < 15) or (now_cn.hour == 15 and now_cn.minute < 5)
+        for scode, _ in shadow_engine.STOCKS_4:
+            if scode not in tencent_klines:
+                srows, _ = fetcher.fetch_tencent_kline(scode, count=240)
+                if srows:
+                    tencent_klines[scode] = srows
+        if all(scode in tencent_klines for scode, _ in shadow_engine.STOCKS_4):
+            closed_klines = {}
+            for scode, rows in tencent_klines.items():
+                if before_close and rows and rows[-1]["date"] == today_cn:
+                    closed_klines[scode] = rows[:-1]
+                else:
+                    closed_klines[scode] = rows
+            shadow_section = shadow_engine.build_shadow_section(closed_klines, summary_obj, curve)
+
     return {
         "updated_at": now_str,
         "ledger_synced_at": ledger_payload.get("synced_at", ""),
         "processed_date": processed_date,
         "market_date": latest_mkt_date,
         "scheme": scheme,
-        "summary": {
-            "initial_capital": initial_capital,
-            "live_equity": live_total_equity,
-            "ledger_equity": total_ledger_eq,
-            "equity_delta_vs_ledger": round(live_total_equity - total_ledger_eq, 2),
-            "cash": total_cash,
-            "market_value": total_mv,
-            "position_pct": position_pct,
-            "cum_return_pct": cum_return_pct,
-            "max_drawdown_pct": round(max_dd, 2),
-            "trade_count": len(recent_trades),
-        },
+        "summary": summary_obj,
         "health": {
             "dual_source_ok": all_checks_ok,
             "requests_used": fetcher.count,
@@ -387,6 +424,7 @@ def build_dashboard(ledger_payload: dict, fetcher: SafeMarketFetcher, offline: b
         "stocks": stock_cards,
         "trades": recent_trades[:30],
         "curve": curve[-90:],
+        "shadow": shadow_section,
         "disclaimers": [
             "本看板为 01_量化部 方案⑤模拟盘只读监控，机器永不下单，不构成实盘交易建议。",
             "回测/模拟对外口径：未计 1-tick 滑点（全年约 948 元）与单笔 5 元最低佣金。",
